@@ -40,6 +40,10 @@ git clone https://github.com/Guailoudou/astrbot_plugin_qqgroupregistration
 | `/设置报名目的 <目的>` | 自定义报名目的 |
 | `/开启报名` / `/关闭报名` | 开关报名 |
 | `/设置报名截止时间 <YYYY-MM-DD HH:MM\|无>` | 设置报名截止时间，只填日期按当天 23:59:59，填「无」取消 |
+| `/添加报名群 [群号]` | 添加允许报名的群，不带群号添加当前群 |
+| `/删除报名群 [群号]` | 删除允许报名的群，不带群号删除当前群；列表删空恢复全部群可报名 |
+| `/设置允许报名的群 <群号1> <群号2>\|全部` | 整体设置允许报名的群，填「全部」恢复全部群可报名 |
+| `/允许报名的群` | 查看允许报名的群 |
 | `/设置最低群等级 <等级>` | 0 为不限制 |
 | `/设置最少入群天数 <天数>` | 0 为不限制 |
 | `/设置入群截止日期 <YYYY-MM-DD\|无>` | 仅允许该日期及之前入群者报名 |
@@ -56,7 +60,7 @@ git clone https://github.com/Guailoudou/astrbot_plugin_qqgroupregistration
 | `purpose` | 群活动报名 | 报名目的 |
 | `registration_open` | `true` | 是否开放报名 |
 | `registration_deadline` | `""` | 报名截止时间 `YYYY-MM-DD HH:MM`，留空不限制，到时自动截止 |
-| `allowed_groups` | `[]` | 允许报名的群号列表，留空为全部群 |
+| `allowed_groups` | `[]` | 允许报名的群号列表，留空为全部群；管理员也可发送 `/添加报名群` 等指令修改 |
 | `min_group_level` | `0` | 最低群等级，0 不限制 |
 | `min_join_days` | `0` | 最少入群天数，0 不限制 |
 | `join_before_date` | `""` | 入群截止日期 `YYYY-MM-DD`，留空不限制 |
@@ -88,6 +92,7 @@ Authorization: Bearer <api_token>
   "registration_open": true,
   "registration_deadline": "2026-12-31T20:00:00+08:00",
   "registration_deadline_ts": 1798718400,
+  "allowed_groups": ["987654321"],
   "total": 2,
   "count": 2,
   "users": [

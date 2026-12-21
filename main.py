@@ -156,6 +156,19 @@ class QQGroupRegistrationPlugin(Star):
         deadline = self._deadline_ts()
         return not deadline or (now or int(time.time())) <= deadline
 
+    def _allowed_groups(self) -> list[str]:
+        """允许报名的群号列表；空列表表示全部群都可报名。"""
+        groups: list[str] = []
+        for g in self._cfg("allowed_groups") or []:
+            gid = str(g).strip()
+            if gid and gid not in groups:
+                groups.append(gid)
+        return groups
+
+    def _fmt_allowed_groups(self) -> str:
+        groups = self._allowed_groups()
+        return "全部群" if not groups else "、".join(groups)
+
     # ------------------------------------------------------------------ 存储
     def _load(self) -> None:
         if not self.data_file.exists():
@@ -364,11 +377,7 @@ class QQGroupRegistrationPlugin(Star):
         if not bool(self._cfg("registration_open")):
             yield event.plain_result(f"「{self.purpose}」报名尚未开启或已关闭")
             return
-        allowed = [
-            str(g).strip()
-            for g in (self._cfg("allowed_groups") or [])
-            if str(g).strip()
-        ]
+        allowed = self._allowed_groups()
         if allowed and str(group_id) not in allowed:
             yield event.plain_result("本群未开启报名")
             return
@@ -476,6 +485,7 @@ class QQGroupRegistrationPlugin(Star):
         ]
         if deadline:
             lines.append(f"报名截止：{_fmt_ts(deadline)}")
+        lines.append(f"允许报名的群：{self._fmt_allowed_groups()}")
         if _to_int(self._cfg("min_group_level")) > 0:
             lines.append(f"群等级要求：至少 {_to_int(self._cfg('min_group_level'))} 级")
         if _to_int(self._cfg("min_join_days")) > 0:
@@ -572,6 +582,138 @@ class QQGroupRegistrationPlugin(Star):
             )
         else:
             yield event.plain_result(f"报名截止时间已设置为 {normalized}")
+
+    @staticmethod
+    def _parse_group_ids(text: str) -> tuple[list[str], list[str]]:
+        """解析群号列表，返回 (合法群号, 非法片段)。"""
+        valid: list[str] = []
+        invalid: list[str] = []
+        for part in re.split(r"[,\s，、;；]+", text.strip()):
+            if not part:
+                continue
+            if part.isdigit():
+                if part not in valid:
+                    valid.append(part)
+            else:
+                invalid.append(part)
+        return valid, invalid
+
+    @filter.command("允许报名的群", alias={"报名群列表", "查看报名群"})
+    async def list_allowed_groups(self, event: AstrMessageEvent):
+        """管理员：查看允许报名的群"""
+        if not await self._require_admin(event):
+            yield event.plain_result("仅管理员可查看")
+            return
+        yield event.plain_result(
+            f"允许报名的群：{self._fmt_allowed_groups()}\n"
+            "添加本群：/添加报名群；添加指定群：/添加报名群 <群号>；"
+            "整体设置：/设置允许报名的群 <群号1> <群号2>；"
+            "恢复全部群可报名：/设置允许报名的群 全部"
+        )
+
+    @filter.command("添加报名群")
+    async def add_allowed_group(self, event: AstrMessageEvent):
+        """管理员：添加允许报名的群，不带群号则添加当前群"""
+        if not await self._require_admin(event):
+            yield event.plain_result("仅管理员可设置允许报名的群")
+            return
+        text = self._rest_text(event)
+        if text:
+            valid, invalid = self._parse_group_ids(text)
+            if invalid or not valid:
+                yield event.plain_result(
+                    f"群号应为纯数字：{'、'.join(invalid) or text}"
+                )
+                return
+            targets = valid
+        elif event.get_group_id():
+            targets = [str(event.get_group_id())]
+        else:
+            yield event.plain_result("请在群内发送，或指定群号：/添加报名群 <群号>")
+            return
+        groups = self._allowed_groups()
+        was_all = not groups
+        added = [g for g in targets if g not in groups]
+        groups.extend(added)
+        self._set_cfg("allowed_groups", groups)
+        if not added:
+            yield event.plain_result(
+                f"{'、'.join(targets)} 已在允许列表中\n"
+                f"允许报名的群：{self._fmt_allowed_groups()}"
+            )
+            return
+        note = "（此前为全部群可报名，现起仅以下群可报名）" if was_all else ""
+        yield event.plain_result(
+            f"已添加 {'、'.join(added)}{note}\n"
+            f"允许报名的群：{self._fmt_allowed_groups()}"
+        )
+
+    @filter.command("删除报名群", alias={"移除报名群"})
+    async def remove_allowed_group(self, event: AstrMessageEvent):
+        """管理员：删除允许报名的群，不带群号则删除当前群"""
+        if not await self._require_admin(event):
+            yield event.plain_result("仅管理员可设置允许报名的群")
+            return
+        text = self._rest_text(event)
+        if text:
+            valid, invalid = self._parse_group_ids(text)
+            if invalid or not valid:
+                yield event.plain_result(
+                    f"群号应为纯数字：{'、'.join(invalid) or text}"
+                )
+                return
+            targets = valid
+        elif event.get_group_id():
+            targets = [str(event.get_group_id())]
+        else:
+            yield event.plain_result("请在群内发送，或指定群号：/删除报名群 <群号>")
+            return
+        groups = self._allowed_groups()
+        if not groups:
+            yield event.plain_result(
+                "当前为全部群可报名，没有可删除的群；"
+                "如需只允许部分群，先用 /添加报名群 添加"
+            )
+            return
+        removed = [g for g in targets if g in groups]
+        groups = [g for g in groups if g not in targets]
+        self._set_cfg("allowed_groups", groups)
+        if not removed:
+            yield event.plain_result(
+                f"{'、'.join(targets)} 不在允许列表中\n"
+                f"允许报名的群：{self._fmt_allowed_groups()}"
+            )
+            return
+        note = "（列表已空，恢复为全部群可报名）" if not groups else ""
+        yield event.plain_result(
+            f"已删除 {'、'.join(removed)}{note}\n"
+            f"允许报名的群：{self._fmt_allowed_groups()}"
+        )
+
+    @filter.command("设置允许报名的群")
+    async def set_allowed_groups(self, event: AstrMessageEvent):
+        """管理员：整体设置允许报名的群，如 /设置允许报名的群 123456 789012；填「全部」恢复全部群"""
+        if not await self._require_admin(event):
+            yield event.plain_result("仅管理员可设置允许报名的群")
+            return
+        text = self._rest_text(event)
+        if not text:
+            yield event.plain_result(
+                f"允许报名的群：{self._fmt_allowed_groups()}\n"
+                "用法：/设置允许报名的群 <群号1> <群号2>，"
+                "/设置允许报名的群 全部 恢复全部群可报名"
+            )
+            return
+        if text in ("全部", "无", "all"):
+            self._set_cfg("allowed_groups", [])
+            yield event.plain_result("已恢复为全部群可报名")
+            return
+        valid, invalid = self._parse_group_ids(text)
+        if invalid or not valid:
+            yield event.plain_result(f"群号应为纯数字：{'、'.join(invalid) or text}")
+            return
+        self._set_cfg("allowed_groups", valid)
+        yield event.plain_result(f"允许报名的群已设置为：{'、'.join(valid)}")
 
     @filter.command("设置最低群等级")
     async def set_min_level(self, event: AstrMessageEvent):
@@ -711,6 +853,7 @@ class QQGroupRegistrationPlugin(Star):
             "registration_open": self._is_open(),
             "registration_deadline": _iso(deadline),
             "registration_deadline_ts": deadline or None,
+            "allowed_groups": self._allowed_groups(),
             "total": total,
             "count": len(users),
             "users": users,

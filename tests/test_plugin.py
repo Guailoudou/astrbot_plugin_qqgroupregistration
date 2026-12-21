@@ -310,3 +310,79 @@ def test_admin_set_and_clear_deadline(tmp_path):
     )
     replies = asyncio.run(_collect(plugin.set_deadline(event4)))
     assert "仅管理员" in replies[0]
+
+
+def test_allowed_groups_commands(tmp_path):
+    _, plugin = _make_plugin(tmp_path)
+    admin = _member(role="admin")
+
+    # 添加当前群（默认全部群 -> 仅该群）
+    replies = asyncio.run(
+        _collect(
+            plugin.add_allowed_group(FakeEvent(member=admin, message_str="/添加报名群"))
+        )
+    )
+    assert "987654321" in replies[0]
+    assert plugin._allowed_groups() == ["987654321"]
+
+    # 添加指定群
+    replies = asyncio.run(
+        _collect(
+            plugin.add_allowed_group(
+                FakeEvent(member=admin, message_str="/添加报名群 111222333")
+            )
+        )
+    )
+    assert plugin._allowed_groups() == ["987654321", "111222333"]
+    assert plugin._payload()["allowed_groups"] == ["987654321", "111222333"]
+
+    # 不在允许列表的群不能报名
+    replies = asyncio.run(
+        _collect(plugin.register(FakeEvent(group_id="555000111", member=_member())))
+    )
+    assert "本群未开启报名" in replies[0]
+
+    # 整体设置 + 恢复全部
+    replies = asyncio.run(
+        _collect(
+            plugin.set_allowed_groups(
+                FakeEvent(member=admin, message_str="/设置允许报名的群 10001 10002")
+            )
+        )
+    )
+    assert plugin._allowed_groups() == ["10001", "10002"]
+    replies = asyncio.run(
+        _collect(
+            plugin.remove_allowed_group(
+                FakeEvent(member=admin, message_str="/删除报名群 10001")
+            )
+        )
+    )
+    assert plugin._allowed_groups() == ["10002"]
+    replies = asyncio.run(
+        _collect(
+            plugin.set_allowed_groups(
+                FakeEvent(member=admin, message_str="/设置允许报名的群 全部")
+            )
+        )
+    )
+    assert "全部群" in replies[0]
+    assert plugin._allowed_groups() == []
+
+    # 普通成员不能改，非法群号有提示
+    replies = asyncio.run(
+        _collect(
+            plugin.add_allowed_group(
+                FakeEvent(member=_member(role="member"), message_str="/添加报名群")
+            )
+        )
+    )
+    assert "仅管理员" in replies[0]
+    replies = asyncio.run(
+        _collect(
+            plugin.add_allowed_group(
+                FakeEvent(member=admin, message_str="/添加报名群 abc")
+            )
+        )
+    )
+    assert "纯数字" in replies[0]

@@ -2,7 +2,7 @@ name: astrbot_plugin_qqgroupregistration
 display_name: QQ群报名
 desc: QQ 群报名插件：管理员自定义报名目的，可限制群等级与入群时间，通过 NapCat 校验并收集报名用户 QQ 号与报名时间，提供对外 HTTP API 查询报名目的、总人数与全部用户信息。
 short_desc: 带群等级/入群时间门槛的 QQ 群报名与名单查询 API
-version: "1.1.0"
+version: "1.2.0"
 author: Guailoudou
 repo: https://github.com/Guailoudou/astrbot_plugin_qqgroupregistration
 category: utility

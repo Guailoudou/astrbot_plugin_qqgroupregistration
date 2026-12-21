@@ -19,7 +19,8 @@
   "allowed_groups": {
     "default": [],
     "description": "允许报名的群号（留空为全部群）",
-    "type": "list"
+    "type": "list",
+    "hint": "留空为全部群可报名；管理员也可发送 /添加报名群、/删除报名群、/设置允许报名的群 修改"
   },
   "min_group_level": {
     "default": 0,
