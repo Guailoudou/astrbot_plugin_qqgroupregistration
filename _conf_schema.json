@@ -1,0 +1,75 @@
+{
+    "allow_group_admins": {
+        "default": true,
+        "description": "允许 QQ 群主/群管理员使用管理指令",
+        "hint": "关闭后仅 AstrBot 管理员可管理",
+        "type": "bool"
+    },
+    "allowed_groups": {
+        "default": [],
+        "description": "允许报名的群号（留空为全部群）",
+        "type": "list"
+    },
+    "api_cors_origin": {
+        "default": "",
+        "description": "API CORS 来源（留空不开启，如 *）",
+        "type": "string"
+    },
+    "api_enabled": {
+        "default": true,
+        "description": "启用对外查询 API",
+        "type": "bool"
+    },
+    "api_host": {
+        "default": "127.0.0.1",
+        "description": "API 监听地址",
+        "hint": "对外提供服务填 0.0.0.0，此时必须同时设置 api_token",
+        "type": "string"
+    },
+    "api_port": {
+        "default": 8765,
+        "description": "API 监听端口",
+        "type": "int"
+    },
+    "api_token": {
+        "default": "",
+        "description": "API 访问 Token",
+        "hint": "请求头 Authorization: Bearer <token> 或 X-API-Token: <token>",
+        "secret": true,
+        "type": "string"
+    },
+    "join_before_date": {
+        "default": "",
+        "description": "入群截止日期（YYYY-MM-DD，留空不限制）",
+        "hint": "仅允许该日期及之前入群的成员报名",
+        "type": "string"
+    },
+    "max_participants": {
+        "default": 0,
+        "description": "报名人数上限（0 为不限制）",
+        "type": "int"
+    },
+    "min_group_level": {
+        "default": 0,
+        "description": "最低群等级（0 为不限制）",
+        "hint": "通过 NapCat get_group_member_info 的 level 字段校验",
+        "type": "int"
+    },
+    "min_join_days": {
+        "default": 0,
+        "description": "最少入群天数（0 为不限制）",
+        "hint": "通过 NapCat get_group_member_info 的 join_time 校验",
+        "type": "int"
+    },
+    "purpose": {
+        "default": "群活动报名",
+        "description": "报名目的",
+        "hint": "管理员也可发送 /设置报名目的 <目的> 修改",
+        "type": "string"
+    },
+    "registration_open": {
+        "default": true,
+        "description": "开放报名",
+        "type": "bool"
+    }
+}
