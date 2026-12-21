@@ -24,6 +24,8 @@ git clone https://github.com/Guailoudou/astrbot_plugin_qqgroupregistration
 
 ## 指令
 
+按权限划分的完整指令说明见 [COMMANDS.md](COMMANDS.md)。
+
 群成员：
 
 | 指令 | 说明 |
