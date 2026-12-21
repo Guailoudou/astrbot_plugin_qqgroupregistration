@@ -3,6 +3,7 @@
 AstrBot QQ 群报名插件，基于 [astrbot_plugin_simplegrouplottery](https://github.com/Guailoudou/astrbot_plugin_simplegrouplottery) 的思路重写。
 
 - **报名目的管理员自定义**：在插件配置里填，或群内发送 `/设置报名目的 周年庆抽奖报名`
+- **报名截止时间**：配置 `registration_deadline`，或群内发送 `/设置报名截止时间 2026-12-31 20:00`，到时自动截止
 - **参与门槛**：限制 QQ 群等级（`level`）和入群时间（`join_time`，支持「最少入群天数」与「入群截止日期」两种口径），通过 NapCat（OneBot v11）的 `get_group_member_info` API 实时校验
 - **名单收集**：报名成功后记录用户 QQ 号、昵称、群名片、群号、群等级、入群时间、报名时间，持久化到 `data/plugin_data/astrbot_plugin_qqgroupregistration/registrations.json`
 - **对外 API**：HTTP 接口查询报名目的、总人数与全部报名用户信息
@@ -38,6 +39,7 @@ git clone https://github.com/Guailoudou/astrbot_plugin_qqgroupregistration
 | --- | --- |
 | `/设置报名目的 <目的>` | 自定义报名目的 |
 | `/开启报名` / `/关闭报名` | 开关报名 |
+| `/设置报名截止时间 <YYYY-MM-DD HH:MM\|无>` | 设置报名截止时间，只填日期按当天 23:59:59，填「无」取消 |
 | `/设置最低群等级 <等级>` | 0 为不限制 |
 | `/设置最少入群天数 <天数>` | 0 为不限制 |
 | `/设置入群截止日期 <YYYY-MM-DD\|无>` | 仅允许该日期及之前入群者报名 |
@@ -53,6 +55,7 @@ git clone https://github.com/Guailoudou/astrbot_plugin_qqgroupregistration
 | --- | --- | --- |
 | `purpose` | 群活动报名 | 报名目的 |
 | `registration_open` | `true` | 是否开放报名 |
+| `registration_deadline` | `""` | 报名截止时间 `YYYY-MM-DD HH:MM`，留空不限制，到时自动截止 |
 | `allowed_groups` | `[]` | 允许报名的群号列表，留空为全部群 |
 | `min_group_level` | `0` | 最低群等级，0 不限制 |
 | `min_join_days` | `0` | 最少入群天数，0 不限制 |
@@ -83,6 +86,8 @@ Authorization: Bearer <api_token>
 {
   "purpose": "周年庆抽奖报名",
   "registration_open": true,
+  "registration_deadline": "2026-12-31T20:00:00+08:00",
+  "registration_deadline_ts": 1798718400,
   "total": 2,
   "count": 2,
   "users": [

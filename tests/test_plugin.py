@@ -261,3 +261,52 @@ def test_external_api_endpoints(tmp_path):
             await plugin.terminate()
 
     asyncio.run(run())
+
+
+def test_deadline_passed_rejects_and_future_allows(tmp_path):
+    past = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 3600))
+    _, plugin = _make_plugin(tmp_path, {"registration_deadline": past})
+    replies = asyncio.run(_collect(plugin.register(FakeEvent(member=_member()))))
+    assert "报名已截止" in replies[0]
+    payload = plugin._payload()
+    assert payload["registration_open"] is False
+    assert payload["registration_deadline_ts"] > 0
+    assert payload["total"] == 0
+
+    future = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() + 86400))
+    _, plugin2 = _make_plugin(tmp_path / "b", {"registration_deadline": future})
+    replies = asyncio.run(_collect(plugin2.register(FakeEvent(member=_member()))))
+    assert "报名成功" in replies[0]
+    assert "报名截止" in replies[0]
+    assert plugin2._payload()["registration_open"] is True
+
+
+def test_admin_set_and_clear_deadline(tmp_path):
+    module, plugin = _make_plugin(tmp_path)
+    event = FakeEvent(
+        member=_member(role="admin"),
+        message_str="/设置报名截止时间 2099-12-31 20:00",
+    )
+    replies = asyncio.run(_collect(plugin.set_deadline(event)))
+    assert "2099-12-31 20:00:00" in replies[0]
+    assert plugin._deadline_ts() == module._parse_deadline("2099-12-31 20:00")
+
+    # 只填日期按当天 23:59:59
+    event2 = FakeEvent(
+        member=_member(role="owner"), message_str="/设置报名截止时间 2099-12-31"
+    )
+    replies = asyncio.run(_collect(plugin.set_deadline(event2)))
+    assert "2099-12-31 23:59:59" in replies[0]
+
+    event3 = FakeEvent(member=_member(role="admin"), message_str="/设置报名截止时间 无")
+    replies = asyncio.run(_collect(plugin.set_deadline(event3)))
+    assert "已取消" in replies[0]
+    assert plugin._deadline_ts() == 0
+
+    # 普通成员不能改，格式错误有提示
+    event4 = FakeEvent(
+        member=_member(role="member"),
+        message_str="/设置报名截止时间 2099-01-01 00:00",
+    )
+    replies = asyncio.run(_collect(plugin.set_deadline(event4)))
+    assert "仅管理员" in replies[0]

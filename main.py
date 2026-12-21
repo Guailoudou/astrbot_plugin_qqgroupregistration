@@ -34,6 +34,7 @@ PLUGIN_NAME = "astrbot_plugin_qqgroupregistration"
 DEFAULTS: dict[str, Any] = {
     "purpose": "群活动报名",
     "registration_open": True,
+    "registration_deadline": "",
     "allowed_groups": [],
     "min_group_level": 0,
     "min_join_days": 0,
@@ -67,6 +68,35 @@ def _fmt_ts(ts: int | float) -> str:
     if not ts:
         return "未知"
     return datetime.fromtimestamp(float(ts)).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _parse_deadline(value: Any) -> int:
+    """解析报名截止时间，返回时间戳；无法解析返回 0。
+
+    支持 ``YYYY-MM-DD HH:MM[:SS]``、``YYYY-MM-DDTHH:MM[:SS]``、
+    仅日期 ``YYYY-MM-DD``（按当天 23:59:59）、以及 Unix 时间戳。
+    时间按 AstrBot 所在机器的本地时区理解。
+    """
+    text = str(value or "").strip()
+    if not text:
+        return 0
+    if text.isdigit() and len(text) >= 10:
+        return int(text)
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+    ):
+        try:
+            return int(datetime.strptime(text, fmt).astimezone().timestamp())
+        except ValueError:
+            continue
+    try:
+        day = datetime.strptime(text, "%Y-%m-%d").astimezone()
+        return int(day.timestamp()) + 86399
+    except ValueError:
+        return 0
 
 
 class QQGroupRegistrationPlugin(Star):
@@ -107,6 +137,24 @@ class QQGroupRegistrationPlugin(Star):
     @property
     def purpose(self) -> str:
         return str(self._cfg("purpose") or "群活动报名").strip() or "群活动报名"
+
+    def _deadline_ts(self) -> int:
+        raw = str(self._cfg("registration_deadline") or "").strip()
+        if not raw:
+            return 0
+        ts = _parse_deadline(raw)
+        if not ts:
+            logger.warning(
+                f"[{PLUGIN_NAME}] registration_deadline 格式错误: {raw!r}，已忽略"
+            )
+        return ts
+
+    def _is_open(self, now: int | None = None) -> bool:
+        """报名是否开放：开关打开且未过截止时间。"""
+        if not bool(self._cfg("registration_open")):
+            return False
+        deadline = self._deadline_ts()
+        return not deadline or (now or int(time.time())) <= deadline
 
     # ------------------------------------------------------------------ 存储
     def _load(self) -> None:
@@ -307,6 +355,12 @@ class QQGroupRegistrationPlugin(Star):
         if not group_id:
             yield event.plain_result("请在 QQ 群内发送「报名」")
             return
+        deadline = self._deadline_ts()
+        if deadline and int(time.time()) > deadline:
+            yield event.plain_result(
+                f"「{self.purpose}」报名已截止（截止时间 {_fmt_ts(deadline)}）"
+            )
+            return
         if not bool(self._cfg("registration_open")):
             yield event.plain_result(f"「{self.purpose}」报名尚未开启或已关闭")
             return
@@ -366,9 +420,10 @@ class QQGroupRegistrationPlugin(Star):
                 return
             self.registrations[str(user_id)] = record
             self._save_locked()
+        deadline_line = f"\n报名截止：{_fmt_ts(deadline)}" if deadline else ""
         yield event.plain_result(
             f"报名成功！「{self.purpose}」\n"
-            f"QQ：{user_id}\n报名时间：{_fmt_ts(now)}\n"
+            f"QQ：{user_id}\n报名时间：{_fmt_ts(now)}{deadline_line}\n"
             f"当前已报名 {len(self.registrations)} 人"
         )
 
@@ -407,11 +462,20 @@ class QQGroupRegistrationPlugin(Star):
     @filter.command("报名信息", alias={"报名设置", "报名人数"})
     async def info(self, event: AstrMessageEvent):
         """查看报名目的、门槛与当前人数"""
+        deadline = self._deadline_ts()
+        if deadline and int(time.time()) > deadline:
+            status = "已截止"
+        elif self._is_open():
+            status = "开放报名"
+        else:
+            status = "已关闭"
         lines = [
             f"报名目的：{self.purpose}",
-            f"状态：{'开放报名' if self._cfg('registration_open') else '已关闭'}",
+            f"状态：{status}",
             f"已报名：{len(self.registrations)} 人",
         ]
+        if deadline:
+            lines.append(f"报名截止：{_fmt_ts(deadline)}")
         if _to_int(self._cfg("min_group_level")) > 0:
             lines.append(f"群等级要求：至少 {_to_int(self._cfg('min_group_level'))} 级")
         if _to_int(self._cfg("min_join_days")) > 0:
@@ -451,7 +515,17 @@ class QQGroupRegistrationPlugin(Star):
             yield event.plain_result("仅管理员可开启报名")
             return
         self._set_cfg("registration_open", True)
-        yield event.plain_result(f"「{self.purpose}」报名已开启，发送「报名」即可参加")
+        deadline = self._deadline_ts()
+        if deadline and int(time.time()) > deadline:
+            yield event.plain_result(
+                f"报名开关已开启，但截止时间 {_fmt_ts(deadline)} 已过，"
+                "请先用 /设置报名截止时间 修改或取消截止时间"
+            )
+            return
+        deadline_line = f"，截止 {_fmt_ts(deadline)}" if deadline else ""
+        yield event.plain_result(
+            f"「{self.purpose}」报名已开启{deadline_line}，发送「报名」即可参加"
+        )
 
     @filter.command("关闭报名")
     async def close_registration(self, event: AstrMessageEvent):
@@ -463,6 +537,41 @@ class QQGroupRegistrationPlugin(Star):
         yield event.plain_result(
             f"「{self.purpose}」报名已关闭，共 {len(self.registrations)} 人报名"
         )
+
+    @filter.command("设置报名截止时间", alias={"设置截止时间"})
+    async def set_deadline(self, event: AstrMessageEvent):
+        """管理员：设置报名截止时间，如 /设置报名截止时间 2026-12-31 20:00；填「无」取消"""
+        if not await self._require_admin(event):
+            yield event.plain_result("仅管理员可设置报名截止时间")
+            return
+        value = self._rest_text(event)
+        if value in ("无", "取消", "none"):
+            self._set_cfg("registration_deadline", "")
+            yield event.plain_result("已取消报名截止时间")
+            return
+        if not value:
+            deadline = self._deadline_ts()
+            current = _fmt_ts(deadline) if deadline else "未设置"
+            yield event.plain_result(
+                f"当前报名截止时间：{current}\n"
+                "用法：/设置报名截止时间 2026-12-31 20:00（只填日期按当天 23:59:59），"
+                "/设置报名截止时间 无 取消"
+            )
+            return
+        ts = _parse_deadline(value)
+        if not ts:
+            yield event.plain_result(
+                "时间格式应为 YYYY-MM-DD HH:MM，如 /设置报名截止时间 2026-12-31 20:00"
+            )
+            return
+        normalized = _fmt_ts(ts)
+        self._set_cfg("registration_deadline", normalized)
+        if ts <= int(time.time()):
+            yield event.plain_result(
+                f"报名截止时间已设置为 {normalized}，该时间已过，报名立即截止"
+            )
+        else:
+            yield event.plain_result(f"报名截止时间已设置为 {normalized}")
 
     @filter.command("设置最低群等级")
     async def set_min_level(self, event: AstrMessageEvent):
@@ -596,9 +705,12 @@ class QQGroupRegistrationPlugin(Star):
             users = users[offset:]
         if limit is not None and limit >= 0:
             users = users[:limit]
+        deadline = self._deadline_ts()
         return {
             "purpose": self.purpose,
-            "registration_open": bool(self._cfg("registration_open")),
+            "registration_open": self._is_open(),
+            "registration_deadline": _iso(deadline),
+            "registration_deadline_ts": deadline or None,
             "total": total,
             "count": len(users),
             "users": users,
